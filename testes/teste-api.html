@@ -1,0 +1,790 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>GETEC 2026 - Testes da API</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #101820;
+            color: #e2e8f0;
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 24px;
+        }
+
+        main {
+            max-width: 1000px;
+            margin: auto;
+        }
+
+        h1 {
+            margin-bottom: 4px;
+        }
+
+        h2 {
+            font-size: 18px;
+        }
+
+        .subtitulo {
+            color: #94a3b8;
+        }
+
+        section {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+
+        label {
+            display: block;
+            margin: 12px 0 6px;
+            font-size: 14px;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 12px;
+            border-radius: 6px;
+            border: 1px solid #475569;
+            background: #0f172a;
+            color: #f8fafc;
+            font-size: 14px;
+        }
+
+        textarea {
+            font-family: monospace;
+            min-height: 180px;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            padding: 12px 18px;
+            border: 0;
+            border-radius: 6px;
+            cursor: pointer;
+            margin: 12px 6px 0 0;
+        }
+
+        button:disabled {
+            opacity: .5;
+            cursor: wait;
+        }
+
+        pre {
+            background: #0f172a;
+            border-radius: 8px;
+            padding: 16px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            max-height: 600px;
+            overflow: auto;
+        }
+
+        .sucesso {
+            color: #34d399;
+        }
+
+        .erro {
+            color: #f87171;
+        }
+
+        #imagemRetornada {
+            max-width: 100%;
+            max-height: 500px;
+            margin-top: 15px;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+
+<body>
+
+<main>
+
+    <h1>GETEC 2026</h1>
+
+    <p class="subtitulo">
+        Que nunca nos falte conexão.
+    </p>
+
+    <section>
+        <h2>1. Configuração da API</h2>
+
+        <label>URL do aplicativo da web</label>
+
+        <input id="urlApi"
+               placeholder="https://script.google.com/macros/s/.../exec">
+
+        <button onclick="testarStatus()">
+            Testar conexão
+        </button>
+    </section>
+
+    <section>
+        <h2>2. Autenticação</h2>
+
+        <label>Login</label>
+
+        <input id="login"
+               autocomplete="username"
+               value="bruno.moreira">
+
+        <label>Senha</label>
+
+        <input id="senha"
+               type="password"
+               autocomplete="current-password">
+
+        <button onclick="realizarLogin()">
+            Autenticar
+        </button>
+
+        <button onclick="encerrarSessao()">
+            Encerrar sessão local
+        </button>
+
+        <p id="situacaoSessao">
+            Nenhuma sessão ativa.
+        </p>
+    </section>
+
+    <section>
+        <h2>3. Alteração de senha</h2>
+
+        <label>Senha atual</label>
+
+        <input id="senhaAtual"
+               type="password"
+               autocomplete="current-password">
+
+        <label>Nova senha</label>
+
+        <input id="novaSenha"
+               type="password"
+               autocomplete="new-password">
+
+        <button onclick="realizarAlteracaoSenha()">
+            Alterar senha
+        </button>
+    </section>
+
+    <section>
+        <h2>4. Executar ação da API</h2>
+
+        <label>Ação</label>
+
+        <select id="acao"
+                onchange="carregarExemplo()">
+        </select>
+
+        <label>Dados da requisição (JSON)</label>
+
+        <textarea id="dados">{}</textarea>
+
+        <label>
+            <input type="checkbox"
+                   id="enviarToken"
+                   style="width:auto"
+                   checked>
+            Enviar token de autenticação
+        </label>
+
+        <button onclick="executarAcao()">
+            Executar requisição
+        </button>
+    </section>
+
+    <section>
+        <h2>5. Testar envio de fotografia</h2>
+
+        <label>Selecionar imagem</label>
+
+        <input id="arquivoFoto"
+               type="file"
+               accept="image/*">
+
+        <label>Descrição</label>
+
+        <input id="descricaoFoto"
+               value="Fotografia de teste externo">
+
+        <label>Data da fotografia (opcional)</label>
+
+        <input id="dataFoto"
+               type="date">
+
+        <button onclick="enviarFotografia()">
+            Processar e enviar fotografia
+        </button>
+    </section>
+
+    <section>
+        <h2>6. Resultado</h2>
+
+        <p id="resultadoStatus">
+            Aguardando requisição.
+        </p>
+
+        <pre id="resultado">{}</pre>
+
+        <img id="imagemRetornada"
+             alt="Imagem retornada pela API"
+             hidden>
+    </section>
+
+</main>
+
+<script>
+
+    let tokenSessao = null;
+    let usuarioSessao = null;
+    let requisicaoEmAndamento = false;
+
+    const elemento = id =>
+        document.getElementById(id);
+
+    const exemplos = {
+        status: {},
+
+        autenticar: {
+            login: "bruno.moreira",
+            senha: ""
+        },
+
+        validar_sessao: {},
+
+        obter_usuario_autenticado: {},
+
+        alterar_senha: {
+            senha_atual: "",
+            nova_senha: ""
+        },
+
+        obter_configuracoes: {},
+
+        listar_integrantes: {},
+
+        obter_caricatura: {
+            id: "UUID_DO_INTEGRANTE"
+        },
+
+        publicar_mensagem: {
+            mensagem: "Teste externo do GETEC 2026."
+        },
+
+        listar_mensagens: {},
+
+        editar_mensagem: {
+            id: "UUID_DA_MENSAGEM",
+            mensagem: "Mensagem editada."
+        },
+
+        excluir_mensagem: {
+            id: "UUID_DA_MENSAGEM"
+        },
+
+        criar_capsula: {
+            titulo: "Teste externo",
+            mensagem: "Mensagem para o futuro.",
+            data_abertura: "2036-12-20"
+        },
+
+        listar_capsulas: {},
+
+        consultar_capsula: {
+            id: "UUID_DA_CAPSULA"
+        },
+
+        excluir_capsula: {
+            id: "UUID_DA_CAPSULA"
+        },
+
+        publicar_foto: {
+            descricao: "Utilize a seção de envio de fotografia.",
+            foto_base64: "",
+            miniatura_base64: ""
+        },
+
+        listar_fotos: {},
+
+        consultar_foto: {
+            id: "UUID_DA_FOTO"
+        },
+
+        obter_imagem_foto: {
+            id: "UUID_DA_FOTO",
+            versao: "MINIATURA"
+        },
+
+        editar_foto: {
+            id: "UUID_DA_FOTO",
+            descricao: "Descrição corrigida."
+        },
+
+        excluir_foto: {
+            id: "UUID_DA_FOTO"
+        }
+    };
+
+    Object.keys(exemplos).forEach(acao => {
+        const opcao =
+            document.createElement("option");
+
+        opcao.value = acao;
+        opcao.textContent = acao;
+
+        elemento("acao").appendChild(opcao);
+    });
+
+    function carregarExemplo() {
+        elemento("dados").value =
+            JSON.stringify(
+                exemplos[elemento("acao").value],
+                null,
+                4
+            );
+    }
+
+    function atualizarSessao(resposta) {
+        if (!resposta.sucesso) {
+            return;
+        }
+
+        const dados = resposta.dados;
+
+        if (dados.token && dados.usuario) {
+            tokenSessao = dados.token;
+            usuarioSessao = dados.usuario;
+        }
+
+        atualizarSituacaoSessao();
+    }
+
+    function atualizarSituacaoSessao() {
+        const situacao =
+            elemento("situacaoSessao");
+
+        if (!tokenSessao || !usuarioSessao) {
+            situacao.textContent =
+                "Nenhuma sessão ativa.";
+
+            return;
+        }
+
+        situacao.textContent =
+            usuarioSessao.nome_exibicao +
+            " | " +
+            (
+                usuarioSessao.alterar_senha
+                    ? "Alteração de senha obrigatória"
+                    : "Sessão completa"
+            );
+    }
+
+    function encerrarSessao() {
+        tokenSessao = null;
+        usuarioSessao = null;
+
+        atualizarSituacaoSessao();
+
+        elemento("resultado").textContent = "{}";
+
+        elemento("imagemRetornada").hidden = true;
+
+        elemento("imagemRetornada")
+            .removeAttribute("src");
+    }
+
+    async function requisitar(
+        acao,
+        dados = {},
+        usarToken = true
+    ) {
+        if (requisicaoEmAndamento) {
+            return null;
+        }
+
+        const url = elemento("urlApi").value.trim();
+
+        if (
+            !/^https:\/\/script\.google\.com\/macros\/s\/[^/?#]+\/exec$/
+                .test(url)
+        ) {
+            mostrarErro("Informe uma URL /exec válida.");
+            return null;
+        }
+
+        const requisicao = {
+            acao: acao,
+            dados: dados
+        };
+
+        if (usarToken && tokenSessao) {
+            requisicao.token = tokenSessao;
+        }
+
+        requisicaoEmAndamento = true;
+
+        document.querySelectorAll("button")
+            .forEach(botao => botao.disabled = true);
+
+        elemento("resultadoStatus").textContent =
+            "Executando " + acao + "...";
+
+        elemento("resultado").textContent = "";
+
+        elemento("imagemRetornada").hidden = true;
+
+        elemento("imagemRetornada")
+            .removeAttribute("src");
+
+        const inicio = performance.now();
+
+        try {
+            const respostaHttp = await fetch(url, {
+                method: "POST",
+
+                headers: {
+                    "Content-Type":
+                        "text/plain;charset=UTF-8"
+                },
+
+                body: JSON.stringify(requisicao),
+
+                redirect: "follow",
+
+                credentials: "omit"
+            });
+
+            if (!respostaHttp.ok) {
+                throw new Error(
+                    "HTTP " + respostaHttp.status
+                );
+            }
+
+            const texto = await respostaHttp.text();
+
+            let resposta;
+
+            try {
+                resposta = JSON.parse(texto);
+
+            } catch {
+                throw new Error(
+                    "O servidor não retornou JSON válido."
+                );
+            }
+
+            const tempo =
+                Math.round(performance.now() - inicio);
+
+            mostrarResultado(resposta, tempo);
+
+            return resposta;
+
+        } catch (erro) {
+            mostrarErro(erro.message);
+
+            return null;
+
+        } finally {
+            requisicaoEmAndamento = false;
+
+            document.querySelectorAll("button")
+                .forEach(botao => botao.disabled = false);
+        }
+    }
+
+    function mostrarResultado(resposta, tempo) {
+        const status = elemento("resultadoStatus");
+
+        status.className =
+            resposta.sucesso ? "sucesso" : "erro";
+
+        status.textContent =
+            (
+                resposta.sucesso
+                    ? "SUCESSO"
+                    : "OPERAÇÃO REJEITADA"
+            ) +
+            " | " + tempo + " ms";
+
+        const exibicao = JSON.parse(
+            JSON.stringify(resposta)
+        );
+
+        if (exibicao.dados?.token) {
+            exibicao.dados.token =
+                "[TOKEN OCULTADO]";
+        }
+
+        const dados = resposta.dados;
+
+        if (
+            resposta.sucesso &&
+            dados?.conteudo &&
+            [
+                "image/jpeg",
+                "image/png",
+                "image/webp"
+            ].includes(dados.mime_type)
+        ) {
+            const imagem =
+                elemento("imagemRetornada");
+
+            imagem.src =
+                "data:" + dados.mime_type +
+                ";base64," + dados.conteudo;
+
+            imagem.hidden = false;
+
+            exibicao.dados.conteudo =
+                "[BASE64 - " +
+                dados.conteudo.length +
+                " caracteres]";
+        }
+
+        elemento("resultado").textContent =
+            JSON.stringify(exibicao, null, 4);
+    }
+
+    function mostrarErro(mensagem) {
+        elemento("resultadoStatus").className =
+            "erro";
+
+        elemento("resultadoStatus").textContent =
+            "ERRO DE COMUNICAÇÃO";
+
+        elemento("resultado").textContent =
+            mensagem;
+    }
+
+    async function testarStatus() {
+        await requisitar("status", {}, false);
+    }
+
+    async function realizarLogin() {
+        const senha = elemento("senha").value;
+
+        elemento("senha").value = "";
+
+        const resposta = await requisitar(
+            "autenticar",
+            {
+                login: elemento("login").value,
+                senha: senha
+            },
+            false
+        );
+
+        if (resposta?.sucesso) {
+            atualizarSessao(resposta);
+        }
+    }
+
+    async function realizarAlteracaoSenha() {
+        const dados = {
+            senha_atual:
+                elemento("senhaAtual").value,
+
+            nova_senha:
+                elemento("novaSenha").value
+        };
+
+        elemento("senhaAtual").value = "";
+        elemento("novaSenha").value = "";
+
+        const resposta = await requisitar(
+            "alterar_senha",
+            dados
+        );
+
+        if (resposta?.sucesso) {
+            atualizarSessao(resposta);
+        }
+    }
+
+    async function executarAcao() {
+        let dados;
+
+        try {
+            dados = JSON.parse(
+                elemento("dados").value
+            );
+
+        } catch {
+            mostrarErro("JSON inválido.");
+            return;
+        }
+
+        const acao = elemento("acao").value;
+
+        if (
+            acao === "autenticar" ||
+            acao === "alterar_senha"
+        ) {
+            elemento("dados").value = "{}";
+        }
+
+        const resposta = await requisitar(
+            acao,
+            dados,
+            elemento("enviarToken").checked
+        );
+
+        if (
+            resposta?.sucesso &&
+            (
+                acao === "autenticar" ||
+                acao === "alterar_senha"
+            )
+        ) {
+            atualizarSessao(resposta);
+        }
+    }
+
+    async function converterImagem(
+        arquivo,
+        resolucao,
+        limiteBytes
+    ) {
+        const bitmap = await createImageBitmap(
+            arquivo
+        );
+
+        try {
+            const proporcao = Math.min(
+                1,
+                resolucao /
+                    Math.max(
+                        bitmap.width,
+                        bitmap.height
+                    )
+            );
+
+            const canvas =
+                document.createElement("canvas");
+
+            canvas.width = Math.max(
+                1,
+                Math.round(
+                    bitmap.width * proporcao
+                )
+            );
+
+            canvas.height = Math.max(
+                1,
+                Math.round(
+                    bitmap.height * proporcao
+                )
+            );
+
+            const contexto =
+                canvas.getContext("2d");
+
+            contexto.fillStyle = "#ffffff";
+
+            contexto.fillRect(
+                0, 0,
+                canvas.width,
+                canvas.height
+            );
+
+            contexto.drawImage(
+                bitmap,
+                0, 0,
+                canvas.width,
+                canvas.height
+            );
+
+            for (
+                let qualidade = 0.9;
+                qualidade >= 0.3;
+                qualidade -= 0.1
+            ) {
+                const base64 = canvas.toDataURL(
+                    "image/jpeg",
+                    qualidade
+                ).split(",")[1];
+
+                const tamanho =
+                    atob(base64).length;
+
+                if (tamanho <= limiteBytes) {
+                    return base64;
+                }
+            }
+
+            throw new Error(
+                "Não foi possível comprimir a imagem."
+            );
+
+        } finally {
+            bitmap.close();
+        }
+    }
+
+    async function enviarFotografia() {
+        const arquivo =
+            elemento("arquivoFoto").files[0];
+
+        if (!arquivo) {
+            mostrarErro(
+                "Selecione uma fotografia."
+            );
+
+            return;
+        }
+
+        try {
+            const foto = await converterImagem(
+                arquivo,
+                1920,
+                5 * 1024 * 1024
+            );
+
+            const miniatura = await converterImagem(
+                arquivo,
+                400,
+                300 * 1024
+            );
+
+            await requisitar(
+                "publicar_foto",
+                {
+                    descricao:
+                        elemento("descricaoFoto").value,
+
+                    data_foto:
+                        elemento("dataFoto").value,
+
+                    foto_base64: foto,
+
+                    miniatura_base64: miniatura
+                }
+            );
+
+        } catch (erro) {
+            mostrarErro(erro.message);
+        }
+    }
+
+    carregarExemplo();
+
+</script>
+
+</body>
+</html>

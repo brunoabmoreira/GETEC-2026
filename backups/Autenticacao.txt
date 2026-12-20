@@ -1,0 +1,308 @@
+
+const CONFIG_AUTENTICACAO = Object.freeze({
+    VALIDADE_SESSAO_SEGUNDOS: 7 * 24 * 60 * 60,
+    LIMITE_TENTATIVAS: 10,
+    BLOQUEIO_SEGUNDOS: 15 * 60
+});
+
+// ============================================
+// CONFIGURAÇÃO INICIAL
+// ============================================
+
+function configurarAutenticacao() {
+    const propriedades =
+        PropertiesService.getScriptProperties();
+
+    const senha = propriedades.getProperty(
+        "SENHA_TEMPORARIA"
+    );
+
+    if (!senha || senha.length > 256) {
+        throw new Error(
+            "Configure uma SENHA_TEMPORARIA válida."
+        );
+    }
+
+    const salt = gerarSegredo();
+    const chaveSessao = gerarSegredo();
+
+    propriedades.setProperties({
+        SENHA_HASH: gerarHashSenha(senha, salt),
+        SENHA_SALT: salt,
+        CHAVE_SESSAO: chaveSessao
+    });
+
+    propriedades.deleteProperty("SENHA_TEMPORARIA");
+    propriedades.deleteProperty("TENTATIVAS_LOGIN");
+
+    console.log(
+        "Autenticação configurada com sucesso."
+    );
+}
+
+// ============================================
+// FUNÇÕES CRIPTOGRÁFICAS
+// ============================================
+
+function gerarSegredo() {
+    return Array.from(
+        { length: 4 },
+        () => Utilities.getUuid()
+    ).join("").replace(/-/g, "");
+}
+
+function gerarHashSenha(senha, salt) {
+    const bytes = Utilities.computeDigest(
+        Utilities.DigestAlgorithm.SHA_256,
+        salt + ":" + senha,
+        Utilities.Charset.UTF_8
+    );
+
+    return Utilities.base64EncodeWebSafe(bytes);
+}
+
+function assinarConteudo(conteudo) {
+    const chave = obterPropriedade(
+        PROPRIEDADES.CHAVE_SESSAO
+    );
+
+    const assinatura =
+        Utilities.computeHmacSha256Signature(
+            conteudo,
+            chave,
+            Utilities.Charset.UTF_8
+        );
+
+    return Utilities.base64EncodeWebSafe(assinatura);
+}
+
+function compararValores(valorA, valorB) {
+    if (
+        typeof valorA !== "string" ||
+        typeof valorB !== "string" ||
+        valorA.length !== valorB.length
+    ) {
+        return false;
+    }
+
+    let diferenca = 0;
+
+    for (let i = 0; i < valorA.length; i++) {
+        diferenca |=
+            valorA.charCodeAt(i) ^
+            valorB.charCodeAt(i);
+    }
+
+    return diferenca === 0;
+}
+
+// ============================================
+// AUTENTICAÇÃO
+// ============================================
+
+function autenticar(senha) {
+    if (
+        typeof senha !== "string" ||
+        senha.length === 0 ||
+        senha.length > 256
+    ) {
+        return {
+            sucesso: false,
+            mensagem: "Credenciais inválidas."
+        };
+    }
+
+    const bloqueio = LockService.getScriptLock();
+
+    bloqueio.waitLock(10000);
+
+    try {
+        const propriedades =
+            PropertiesService.getScriptProperties();
+
+        const agora = Math.floor(Date.now() / 1000);
+
+        const tentativas = JSON.parse(
+            propriedades.getProperty(
+                "TENTATIVAS_LOGIN"
+            ) || "null"
+        ) || {
+            quantidade: 0,
+            expira_em: 0
+        };
+
+        if (tentativas.expira_em <= agora) {
+            tentativas.quantidade = 0;
+            tentativas.expira_em =
+                agora +
+                CONFIG_AUTENTICACAO.BLOQUEIO_SEGUNDOS;
+        }
+
+        if (
+            tentativas.quantidade >=
+            CONFIG_AUTENTICACAO.LIMITE_TENTATIVAS
+        ) {
+            return {
+                sucesso: false,
+                mensagem:
+                    "Muitas tentativas. Tente novamente mais tarde."
+            };
+        }
+
+        const salt = obterPropriedade(
+            PROPRIEDADES.SENHA_SALT
+        );
+
+        const hashArmazenado = obterPropriedade(
+            PROPRIEDADES.SENHA_HASH
+        );
+
+        const hashInformado = gerarHashSenha(
+            senha,
+            salt
+        );
+
+        if (
+            !compararValores(
+                hashInformado,
+                hashArmazenado
+            )
+        ) {
+            tentativas.quantidade++;
+
+            propriedades.setProperty(
+                "TENTATIVAS_LOGIN",
+                JSON.stringify(tentativas)
+            );
+
+            return {
+                sucesso: false,
+                mensagem: "Senha incorreta."
+            };
+        }
+
+        propriedades.deleteProperty(
+            "TENTATIVAS_LOGIN"
+        );
+
+        const sessao = gerarTokenSessao();
+
+        return {
+            sucesso: true,
+            token: sessao.token,
+            expira_em: sessao.expira_em
+        };
+
+    } finally {
+        bloqueio.releaseLock();
+    }
+}
+
+// ============================================
+// GERENCIAMENTO DE SESSÕES
+// ============================================
+
+function gerarTokenSessao() {
+    const agora = Math.floor(Date.now() / 1000);
+
+    const dados = {
+        id: gerarId(),
+        emitido_em: agora,
+        expira_em:
+            agora +
+            CONFIG_AUTENTICACAO.VALIDADE_SESSAO_SEGUNDOS
+    };
+
+    const conteudo = Utilities.base64EncodeWebSafe(
+        JSON.stringify(dados),
+        Utilities.Charset.UTF_8
+    );
+
+    const assinatura = assinarConteudo(conteudo);
+
+    return {
+        token: conteudo + "." + assinatura,
+        expira_em: new Date(
+            dados.expira_em * 1000
+        ).toISOString()
+    };
+}
+
+function validarToken(token) {
+    try {
+        if (
+            typeof token !== "string" ||
+            token.length > 2048
+        ) {
+            return false;
+        }
+
+        const partes = token.split(".");
+
+        if (partes.length !== 2) {
+            return false;
+        }
+
+        const conteudo = partes[0];
+        const assinatura = partes[1];
+
+        const assinaturaEsperada =
+            assinarConteudo(conteudo);
+
+        if (
+            !compararValores(
+                assinatura,
+                assinaturaEsperada
+            )
+        ) {
+            return false;
+        }
+
+        const bytes =
+            Utilities.base64DecodeWebSafe(conteudo);
+
+        const dados = JSON.parse(
+            Utilities.newBlob(bytes)
+                .getDataAsString("UTF-8")
+        );
+
+        const agora = Math.floor(Date.now() / 1000);
+
+        if (
+            !dados.id ||
+            !Number.isInteger(dados.emitido_em) ||
+            !Number.isInteger(dados.expira_em) ||
+            dados.emitido_em > agora ||
+            dados.expira_em <= agora ||
+            dados.expira_em <= dados.emitido_em
+        ) {
+            return false;
+        }
+
+        return true;
+
+    } catch (erro) {
+        return false;
+    }
+}
+
+function exigirAutenticacao(token) {
+    if (!validarToken(token)) {
+        throw new Error(
+            "Sessão inválida ou expirada."
+        );
+    }
+}
+
+function revogarTodasSessoes() {
+    PropertiesService
+        .getScriptProperties()
+        .setProperty(
+            PROPRIEDADES.CHAVE_SESSAO,
+            gerarSegredo()
+        );
+
+    console.log(
+        "Todas as sessões foram revogadas."
+    );
+}
