@@ -118,14 +118,53 @@
     "</h3>" +
     (desc ? "<p>" + esc(desc) + "</p>" : "") +
     "</div>";
-  const avatar = (id, name, has, extra = "") =>
-    '<span class="avatar ' +
-    extra +
-    '" ' +
-    (has && id ? 'data-avatar="' + esc(id) + '"' : "") +
-    ' aria-hidden="true">' +
-    esc(initials(name)) +
-    "</span>";
+  const avataresLocais = Object.freeze({
+    bruno: "Bruno.png",
+    rafaela: "Rafaela.png",
+    rodrigo: "Rodrigo.png",
+    caio: "Caio.png",
+    levy: "Levy.png",
+    jack: "Jack.png",
+    jackson: "Jack.png",
+    emanuel: "Isaac.png",
+    isaac: "Isaac.png",
+    luiz: "Felipe.png",
+    felipe: "Felipe.png",
+    mariana: "Mariana.png",
+    isabel: "Isabel.png",
+    ynayara: "Ynayara.png",
+  });
+
+  function obterArquivoAvatar(nome) {
+    const primeiroNome = String(nome || "")
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)[0];
+
+    return Object.hasOwn(avataresLocais, primeiroNome)
+      ? avataresLocais[primeiroNome]
+      : "";
+  }
+
+  const avatar = (id, name, has, extra = "") => {
+    const arquivo = obterArquivoAvatar(name);
+
+    const atributo = arquivo
+      ? 'data-avatar-local="' + esc("./assets/" + arquivo) + '"'
+      : has && id
+        ? 'data-avatar="' + esc(id) + '"'
+        : "";
+
+    return (
+      '<span class="avatar ' +
+      esc(extra) +
+      '" ' +
+      atributo +
+      ' aria-hidden="true">' +
+      esc(initials(name)) +
+      "</span>"
+    );
+  };
   function toast(message, error = false) {
     const t = document.createElement("div");
     t.className = "toast" + (error ? " erro" : "");
@@ -685,7 +724,11 @@
     $("#pagina").innerHTML =
       '<section class="hero"><div><p class="small">Nossa história continua</p><h1>Que nunca nos<br>falte <em>conexão.</em></h1><p>Não importa quanto tempo passou. Este espaço continua sendo nosso.</p><a href="#mural" class="btn">Visitar o mural ›</a></div><div class="hero-visual" id="hero-visual">' +
       orbital() +
-      '</div></section><div class="home-grid"><section class="panel story"><h2>Nossa história</h2>' +
+      "</div></section>" +
+      '<section class="panel equipe-banner">' +
+      '<img src="./assets/GETEC.png" alt="Equipe GETEC 2026">' +
+      "</section>" +
+      '<div class="home-grid"><section class="panel story"><h2>Nossa história</h2>' +
       C.historia.map((p) => "<p>" + esc(p) + "</p>").join("") +
       '</section><section class="panel counter"><span class="small muted">Desde a inauguração deste espaço</span>' +
       (count === null
@@ -1391,6 +1434,21 @@
     getImage("photo:" + id + ":" + versao, "obter_imagem_foto", { id, versao });
   function hydrateImages(root) {
     const epoch = imageEpoch;
+    $$("[data-avatar-local]", root).forEach((el) => {
+      const url = el.dataset.avatarLocal;
+      delete el.dataset.avatarLocal;
+
+      const img = new Image();
+      img.alt = "";
+
+      img.onload = () => {
+        if (el.isConnected && epoch === imageEpoch) {
+          el.replaceChildren(img);
+        }
+      };
+
+      img.src = url;
+    });
     $$("[data-avatar]", root).forEach((el) => {
       const id = el.dataset.avatar;
       delete el.dataset.avatar;
